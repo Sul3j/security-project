@@ -70,7 +70,7 @@ ls /mnt/c/Users/Szymon\ Sulejczak.4-00/Documents/security-project/
 ```
 ansible/
 ├── inventory/
-│   └── hosts.ini        ← kto jest targetem (localhost dla dev)
+│   └── hosts.ini        ← kto jest targetem (localhost dev, vps prod)
 ├── group_vars/
 │   └── all.yml          ← zmienne wspólne dla wszystkich hostów
 ├── playbooks/
@@ -78,7 +78,8 @@ ansible/
 │   ├── 02-docker-hardening.yml   ← konfiguracja daemon.json
 │   ├── 03-deploy-app.yml         ← wdrożenie kontenera
 │   ├── 04-deploy-kubernetes.yml  ← wdrożenie K8s
-│   └── 05-security-audit.yml     ← automatyczny audyt
+│   ├── 05-security-audit.yml     ← automatyczny audyt
+│   └── 06-deploy-vps.yml         ← wdrożenie na VPS z SSL
 └── roles/
     ├── host_hardening/    ← zadania hartowania hosta
     ├── docker_hardening/  ← zadania konfiguracji Docker
@@ -274,6 +275,31 @@ ansible-playbook playbook.yml --list-tasks
 
 ### Co Cię zaskoczyło w Ansible?
 > *Np. co znaczy idempotentność w praktyce? Uruchom ten sam playbook dwa razy i opisz różnicę*
+
+---
+
+### 06-deploy-vps.yml — Wdrożenie na VPS
+
+Pełna automatyzacja wdrożenia na świeży serwer (Ubuntu/Debian):
+- Instalacja Docker Engine
+- Konfiguracja firewall (UFW: 22/80/443)
+- Klonowanie repozytorium do `/opt/security-project`
+- Uruchomienie stacku produkcyjnego (Traefik + webapp)
+- Weryfikacja odpowiedzi HTTPS
+
+```bash
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/06-deploy-vps.yml \
+  -e "acme_email=twoj@email.com" \
+  --ask-become-pass
+```
+
+Przed uruchomieniem uzupełnij IP serwera w `ansible/inventory/hosts.ini`:
+
+```ini
+[vps]
+secure-box.szymonsulejczak.pl ansible_host=<IP_SERWERA> ansible_user=ubuntu
+```
 
 ---
 

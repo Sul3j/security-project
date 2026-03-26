@@ -489,7 +489,14 @@
                 <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
                 <div>
                     <div class="check-label">Docker socket niedostępny</div>
-                    <div class="check-sub">Brak /var/run/docker.sock w kontenerze</div>
+                    <div class="check-sub">Brak /var/run/docker.sock w kontenerze aplikacji</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">TLS / Let's Encrypt</div>
+                    <div class="check-sub">HTTPS via Traefik — certyfikat auto-odnawialny</div>
                 </div>
             </div>
             <div class="check">
@@ -595,6 +602,7 @@
             <button class="tab" data-tab="k8s">Kubernetes</button>
             <button class="tab" data-tab="ansible">Ansible</button>
             <button class="tab" data-tab="pentest">Pentest</button>
+            <button class="tab" data-tab="prod">Produkcja</button>
         </div>
 
         <div class="tab-content active" id="tab-docker">
@@ -610,7 +618,7 @@ docker exec secure-webapp sh -c <span class="c-yellow">"touch /pwned.txt 2>&1"</
 docker exec secure-webapp sh -c <span class="c-yellow">"cat /proc/1/status | grep Cap"</span>
 <span class="c-green">→ CapEff: 0000000000000000</span>
 
-<span class="c-dim"># Nagłówki HTTP</span>
+<span class="c-dim"># Nagłówki HTTP (dev)</span>
 curl -I http://localhost:8080</div>
         </div>
 
@@ -667,6 +675,33 @@ nmap -sV -p 8080 localhost
 <span class="c-dim"># OWASP ZAP (pasywny scan)</span>
 docker run -t ghcr.io/zaproxy/zaproxy:stable \
   zap-baseline.py -t http://host.docker.internal:8080</div>
+        </div>
+
+        <div class="tab-content" id="tab-prod">
+            <div class="code-block"><span class="c-dim"># Status stacku produkcyjnego</span>
+docker compose -f docker/docker-compose.prod.yml ps
+
+<span class="c-dim"># Nagłówki HTTPS — powinien zwrócić HTTP/2 200</span>
+curl -I https://secure-box.szymonsulejczak.pl
+<span class="c-green">→ HTTP/2 200</span>
+<span class="c-green">→ strict-transport-security: max-age=31536000</span>
+
+<span class="c-dim"># Weryfikacja certyfikatu TLS</span>
+echo | openssl s_client -connect secure-box.szymonsulejczak.pl:443 2>/dev/null \
+  | openssl x509 -noout -dates -issuer
+<span class="c-green">→ issuer=C=US, O=Let's Encrypt</span>
+
+<span class="c-dim"># Przekierowanie HTTP → HTTPS (powinno zwrócić 301)</span>
+curl -I http://secure-box.szymonsulejczak.pl
+<span class="c-green">→ HTTP/1.1 301 Moved Permanently</span>
+<span class="c-green">→ Location: https://secure-box.szymonsulejczak.pl/</span>
+
+<span class="c-dim"># Logi Traefik (certyfikat Let's Encrypt)</span>
+docker logs traefik --tail=50
+
+<span class="c-dim"># Aktualizacja obrazu do najnowszej wersji</span>
+docker compose -f docker/docker-compose.prod.yml pull
+docker compose -f docker/docker-compose.prod.yml up -d</div>
         </div>
     </div>
 

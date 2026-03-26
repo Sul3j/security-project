@@ -37,7 +37,7 @@ Zbudowanie i przetestowanie bezpiecznego środowiska uruchomieniowego dla aplika
 |-----------|--------|
 | Kontener Docker (hartowany) | Gotowy, uruchomiony na porcie 8080 |
 | Kubernetes manifesty | Gotowe (namespace, RBAC, NetworkPolicy, Quota) |
-| Ansible playbooki | Gotowe (5 playbooków + 3 role) |
+| Ansible playbooki | Gotowe (6 playbooków + 3 role) |
 | GitHub Actions CI/CD | Gotowe (3 workflow: ci, cd, security-scan) |
 | Dokumentacja | Gotowa (7 plików docs/ + checklist + szablon raportu) |
 | Testy penetracyjne | Do przeprowadzenia (narzędzia opisane w docs/04) |
@@ -52,6 +52,7 @@ security-project/
 │   ├── Dockerfile            ← hartowany obraz (Alpine, UID 1001, read-only)
 │   ├── Dockerfile.bad        ← celowo niebezpieczny (do porównania)
 │   ├── docker-compose.yml    ← read-only FS, cap_drop ALL, resource limits
+│   ├── docker-compose.prod.yml ← Traefik + Let's Encrypt (VPS)
 │   ├── nginx.conf            ← bezpieczna konfiguracja + nagłówki HTTP
 │   ├── entrypoint.sh         ← inicjalizacja katalogów w tmpfs
 │   └── html/                 ← zawartość strony
@@ -82,7 +83,8 @@ security-project/
 │   ├── 04-testy-penetracyjne.md
 │   ├── 05-wyniki-i-wnioski.md       ← wypełnij po testach
 │   ├── 06-ansible-automatyzacja.md
-│   └── 07-cicd-github-actions.md    ← GitHub Actions: CI/CD pipeline
+│   ├── 07-cicd-github-actions.md    ← GitHub Actions: CI/CD pipeline
+│   └── 08-deployment-vps.md         ← wdrożenie na VPS z Traefik + SSL
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml                   ← lint + build + scan + validate K8s

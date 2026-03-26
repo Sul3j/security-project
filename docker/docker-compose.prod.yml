@@ -1,0 +1,102 @@
+# Production deployment — secure-box.szymonsulejczak.pl
+# Traefik jako reverse proxy z automatycznym SSL (Let's Encrypt)
+#
+# Uruchomienie:
+#   docker compose -f docker/docker-compose.prod.yml up -d
+#
+# Wymagania:
+#   - DNS: secure-box.szymonsulejczak.pl → IP serwera (przed uruchomieniem!)
+#   - Port 80 i 443 otwarty w firewallu
+#   - Ustaw ACME_EMAIL w zmiennych środowiskowych lub .env
+
+services:
+
+  # ── TRAEFIK — reverse proxy + automatyczny SSL ────────────────────────────
+  traefik:
+    image: traefik:v3.0
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      # Wyłącz panel admina (bezpieczeństwo)
+      - "--api.insecure=false"
+      # Autodiscovery kontenerów Docker
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      # Entrypoint HTTP → przekieruj na HTTPS
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.web.http.redirections.entrypoint.permanent=true"
+      # Entrypoint HTTPS
+      - "--entrypoints.websecure.address=:443"
+      # Let's Encrypt — certyfikaty TLS
+      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/acme/acme.json"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Docker socket (read-only) — Traefik musi widzieć kontenery
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Przechowywanie certyfikatów Let's Encrypt
+      - traefik-acme:/acme
+    networks:
+      - webnet
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ── WEBAPP — hartowany kontener (obraz z ghcr.io) ─────────────────────────
+  webapp:
+    image: ghcr.io/sul3j/security-project:latest
+    container_name: secure-webapp
+    restart: unless-stopped
+
+    # Hardening — takie same jak w dev
+    read_only: true
+    tmpfs:
+      - /tmp:size=10m,mode=1777,uid=1001,gid=1001
+      - /var/cache/nginx:size=50m,uid=1001,gid=1001
+      - /var/lib/nginx:size=20m,uid=1001,gid=1001
+      - /var/log/nginx:size=10m,uid=1001,gid=1001
+      - /var/run:size=1m,uid=1001,gid=1001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+        reservations:
+          cpus: '0.1'
+          memory: 32M
+
+    # Traefik labels — konfiguracja routingu i SSL
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.webapp.rule=Host(`secure-box.szymonsulejczak.pl`)"
+      - "traefik.http.routers.webapp.entrypoints=websecure"
+      - "traefik.http.routers.webapp.tls=true"
+      - "traefik.http.routers.webapp.tls.certresolver=letsencrypt"
+      - "traefik.http.services.webapp.loadbalancer.server.port=8080"
+
+    # Brak expose portów — komunikacja tylko przez sieć wewnętrzną z Traefik
+    networks:
+      - webnet
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  traefik-acme:   # Certyfikaty Let's Encrypt (persystentne)
+
+networks:
+  webnet:
+    driver: bridge
