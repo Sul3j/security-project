@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SecureBox — Bezpieczna aplikacja webowa</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg: #0d1117;
+            --surface: #161b22;
+            --surface2: #1c2128;
+            --border: #30363d;
+            --green: #3fb950;
+            --green-dim: #238636;
+            --green-glow: rgba(63, 185, 80, 0.15);
+            --blue: #58a6ff;
+            --yellow: #d29922;
+            --red: #f85149;
+            --text: #e6edf3;
+            --text-dim: #8b949e;
+            --text-muted: #484f58;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px 16px 48px;
+        }
+
+        /* ── HEADER ── */
+        header {
+            max-width: 900px;
+            margin: 0 auto 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 40px; height: 40px;
+            background: var(--green-dim);
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        .logo-icon svg {
+            width: 22px; height: 22px;
+            stroke: #fff;
+            fill: none;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .logo h1 { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.3px; }
+        .logo p  { font-size: 0.75rem; color: var(--text-dim); }
+
+        .nav-docs {
+            padding: 6px 16px;
+            border: 1px solid var(--green-dim);
+            border-radius: 6px;
+            color: var(--green);
+            text-decoration: none;
+            font-size: 0.8rem;
+            font-weight: 600;
+            transition: all .15s;
+            background: var(--green-glow);
+        }
+
+        .nav-docs:hover { background: rgba(63,185,80,.25); }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--green-glow);
+            border: 1px solid var(--green-dim);
+            color: var(--green);
+            border-radius: 999px;
+            padding: 6px 14px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .pulse {
+            width: 8px; height: 8px;
+            background: var(--green);
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50%       { opacity: 0.4; transform: scale(0.8); }
+        }
+
+        /* ── LAYOUT ── */
+        .grid {
+            max-width: 900px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+        }
+
+        @media (max-width: 700px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            transition: border-color .2s;
+        }
+
+        .card:hover { border-color: #484f58; }
+
+        .card.wide  { grid-column: 1 / -1; }
+        .card.two-thirds { grid-column: span 2; }
+
+        .card-title {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: .8px;
+            color: var(--text-dim);
+            margin-bottom: 16px;
+        }
+
+        /* ── SECURITY CHECKS ── */
+        .checks { display: flex; flex-direction: column; gap: 10px; }
+
+        .check {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 10px 12px;
+            background: var(--surface2);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+        }
+
+        .check-icon {
+            flex-shrink: 0;
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--green-glow);
+            border: 1px solid var(--green-dim);
+        }
+
+        .check-icon svg {
+            width: 12px; height: 12px;
+            stroke: var(--green);
+            fill: none;
+            stroke-width: 2.5;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .check-label { font-size: 0.85rem; color: var(--text); line-height: 1.4; }
+        .check-sub   { font-size: 0.75rem; color: var(--text-dim); margin-top: 2px; }
+
+        /* ── STACK LAYERS ── */
+        .stack { display: flex; flex-direction: column; gap: 6px; }
+
+        .layer {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border-left: 3px solid transparent;
+            background: var(--surface2);
+            transition: background .2s;
+        }
+
+        .layer:hover { background: #21262d; }
+
+        .layer.l1 { border-color: var(--green); }
+        .layer.l2 { border-color: var(--blue); }
+        .layer.l3 { border-color: var(--yellow); }
+        .layer.l4 { border-color: #bc8cff; }
+        .layer.l5 { border-color: #f78166; }
+
+        .layer-num {
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            width: 16px;
+            text-align: center;
+        }
+
+        .layer-info { flex: 1; }
+        .layer-name { font-size: 0.88rem; font-weight: 600; }
+        .layer-desc { font-size: 0.75rem; color: var(--text-dim); margin-top: 2px; }
+
+        .layer-badge {
+            font-size: 0.68rem;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        .badge-green  { background: var(--green-glow); color: var(--green); border: 1px solid var(--green-dim); }
+        .badge-blue   { background: rgba(88,166,255,.12); color: var(--blue); border: 1px solid #1f6feb; }
+        .badge-yellow { background: rgba(210,153,34,.12); color: var(--yellow); border: 1px solid #9e6a03; }
+        .badge-purple { background: rgba(188,140,255,.12); color: #bc8cff; border: 1px solid #6e40c9; }
+        .badge-red    { background: rgba(247,129,102,.12); color: #f78166; border: 1px solid #b93b2a; }
+
+        /* ── HEADERS TABLE ── */
+        .headers { display: flex; flex-direction: column; gap: 6px; }
+
+        .header-row {
+            display: flex;
+            gap: 10px;
+            padding: 8px 12px;
+            background: var(--surface2);
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            align-items: baseline;
+            flex-wrap: wrap;
+        }
+
+        .header-name {
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.78rem;
+            color: var(--blue);
+            flex-shrink: 0;
+            min-width: 180px;
+        }
+
+        .header-val {
+            font-size: 0.78rem;
+            color: var(--text-dim);
+            word-break: break-all;
+        }
+
+        /* ── STATS ── */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+
+        .stat {
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px;
+            text-align: center;
+        }
+
+        .stat-val {
+            font-size: 1.6rem;
+            font-weight: 700;
+            line-height: 1;
+            margin-bottom: 4px;
+        }
+
+        .stat-label { font-size: 0.72rem; color: var(--text-dim); }
+        .col-green  { color: var(--green); }
+        .col-blue   { color: var(--blue); }
+        .col-yellow { color: var(--yellow); }
+
+        /* ── TABS ── */
+        .tabs { display: flex; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; }
+
+        .tab {
+            padding: 5px 14px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-dim);
+            transition: all .15s;
+        }
+
+        .tab.active, .tab:hover {
+            background: var(--surface2);
+            color: var(--text);
+            border-color: #484f58;
+        }
+
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .code-block {
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px 16px;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            line-height: 1.7;
+            overflow-x: auto;
+            white-space: pre;
+        }
+
+        .code-block .c-green  { color: var(--green); }
+        .code-block .c-blue   { color: var(--blue); }
+        .code-block .c-yellow { color: var(--yellow); }
+        .code-block .c-dim    { color: var(--text-muted); }
+
+        /* ── ABOUT ── */
+        .about {
+            max-width: 900px;
+            margin: 0 auto 24px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--green);
+            border-radius: 12px;
+            padding: 20px 24px;
+        }
+
+        .about-title {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: .8px;
+            color: var(--text-dim);
+            margin-bottom: 10px;
+        }
+
+        .about-desc {
+            font-size: 0.88rem;
+            color: var(--text);
+            line-height: 1.65;
+            margin-bottom: 14px;
+        }
+
+        .about-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .tag {
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--text-dim);
+            background: var(--surface2);
+        }
+
+        /* ── FOOTER ── */
+        footer {
+            max-width: 900px;
+            margin: 24px auto 0;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body>
+
+<!-- SVG sprite (Lucide icons) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="ic-lock" viewBox="0 0 24 24">
+      <rect x="3" y="11" width="18" height="11" rx="2"/>
+      <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+    </symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24">
+      <polyline points="20 6 9 17 4 12"/>
+    </symbol>
+    <symbol id="ic-docs" viewBox="0 0 24 24">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="16" y1="13" x2="8" y2="13"/>
+      <line x1="16" y1="17" x2="8" y2="17"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header>
+    <div class="logo">
+        <div class="logo-icon">
+            <svg viewBox="0 0 24 24"><use href="#ic-lock"/></svg>
+        </div>
+        <div>
+            <h1>SecureBox</h1>
+            <p>Bezpieczna aplikacja webowa</p>
+        </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;margin-left:auto">
+        <a class="nav-docs" href="docs.html">
+            <svg style="width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-1px" viewBox="0 0 24 24"><use href="#ic-docs"/></svg>
+            Dokumentacja
+        </a>
+        <div class="status-pill">
+            <div class="pulse"></div>
+            ONLINE
+        </div>
+    </div>
+</header>
+
+<section class="about">
+    <div class="about-title">O projekcie</div>
+    <div class="about-desc">
+        <strong>SecureBox</strong> to demonstracja bezpiecznego środowiska uruchomieniowego dla aplikacji webowej.
+        Celem projektu jest zbudowanie kontenera Docker odpornego na typowe wektory ataku, wdrożenie go
+        w klastrze Kubernetes z zachowaniem zasady najmniejszych uprawnień, zautomatyzowanie procesu
+        deploymentu przez Ansible oraz weryfikacja skuteczności zabezpieczeń za pomocą testów penetracyjnych
+        i automatycznego skanowania CVE w pipeline'ie CI/CD.
+    </div>
+    <div class="about-tags">
+        <span class="tag">Docker hardening</span>
+        <span class="tag">Kubernetes RBAC</span>
+        <span class="tag">Network Policy</span>
+        <span class="tag">Ansible IaC</span>
+        <span class="tag">Testy penetracyjne</span>
+        <span class="tag">Trivy CVE scan</span>
+        <span class="tag">GitHub Actions CI/CD</span>
+        <span class="tag">OWASP</span>
+    </div>
+</section>
+
+<div class="grid">
+
+    <!-- STATS -->
+    <div class="card wide">
+        <div class="card-title">Parametry kontenera</div>
+        <div class="stats">
+            <div class="stat">
+                <div class="stat-val col-green">3.9</div>
+                <div class="stat-label">MB — rozmiar obrazu<br>(Alpine Linux)</div>
+            </div>
+            <div class="stat">
+                <div class="stat-val col-blue">1001</div>
+                <div class="stat-label">UID użytkownika<br>(non-root)</div>
+            </div>
+            <div class="stat">
+                <div class="stat-val col-yellow">0x0</div>
+                <div class="stat-label">Linux capabilities<br>(wszystkie zrzucone)</div>
+            </div>
+            <div class="stat">
+                <div class="stat-val" style="font-size:1.1rem;color:#8b949e">nginx<br>1.24</div>
+                <div class="stat-label">serwer HTTP<br>(Alpine 3.19)</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SECURITY CHECKS -->
+    <div class="card">
+        <div class="card-title">Weryfikacja zabezpieczeń</div>
+        <div class="checks">
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">Non-root user</div>
+                    <div class="check-sub">Działa jako appuser (UID 1001)</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">Read-only filesystem</div>
+                    <div class="check-sub">Zapis zablokowany — tylko /tmp przez tmpfs</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">Capabilities zrzucone</div>
+                    <div class="check-sub">cap_drop: ALL — CapEff: 0000000000000000</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">Docker socket niedostępny</div>
+                    <div class="check-sub">Brak /var/run/docker.sock w kontenerze</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">Resource limits</div>
+                    <div class="check-sub">CPU: 0.5 core max &nbsp;|&nbsp; RAM: 128 MB max</div>
+                </div>
+            </div>
+            <div class="check">
+                <div class="check-icon"><svg viewBox="0 0 24 24"><use href="#ic-check"/></svg></div>
+                <div>
+                    <div class="check-label">no-new-privileges</div>
+                    <div class="check-sub">Zakaz eskalacji uprawnień przez execve</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- STACK -->
+    <div class="card two-thirds">
+        <div class="card-title">Architektura bezpieczeństwa</div>
+        <div class="stack">
+            <div class="layer l1">
+                <div class="layer-num">1</div>
+                <div class="layer-info">
+                    <div class="layer-name">Docker</div>
+                    <div class="layer-desc">Alpine · non-root · read-only FS</div>
+                </div>
+                <span class="layer-badge badge-green">Aktywny</span>
+            </div>
+            <div class="layer l2">
+                <div class="layer-num">2</div>
+                <div class="layer-info">
+                    <div class="layer-name">Kubernetes</div>
+                    <div class="layer-desc">RBAC · NetworkPolicy · PodSecurity</div>
+                </div>
+                <span class="layer-badge badge-blue">Orkiestracja</span>
+            </div>
+            <div class="layer l3">
+                <div class="layer-num">3</div>
+                <div class="layer-info">
+                    <div class="layer-name">Ansible (IaC)</div>
+                    <div class="layer-desc">Host hardening · Deployment · Audyt</div>
+                </div>
+                <span class="layer-badge badge-yellow">Automatyzacja</span>
+            </div>
+            <div class="layer l4">
+                <div class="layer-num">4</div>
+                <div class="layer-info">
+                    <div class="layer-name">Testy penetracyjne</div>
+                    <div class="layer-desc">Nikto · OWASP ZAP · Nmap · docker-bench</div>
+                </div>
+                <span class="layer-badge badge-purple">Weryfikacja</span>
+            </div>
+            <div class="layer l5">
+                <div class="layer-num">5</div>
+                <div class="layer-info">
+                    <div class="layer-name">CI/CD (GitHub Actions)</div>
+                    <div class="layer-desc">Trivy · Checkov · kubesec · SARIF</div>
+                </div>
+                <span class="layer-badge badge-red">Automatyczna kontrola</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- HTTP HEADERS -->
+    <div class="card wide">
+        <div class="card-title">Nagłówki bezpieczeństwa HTTP</div>
+        <div class="headers">
+            <div class="header-row">
+                <span class="header-name">X-Frame-Options</span>
+                <span class="header-val">DENY</span>
+            </div>
+            <div class="header-row">
+                <span class="header-name">X-Content-Type-Options</span>
+                <span class="header-val">nosniff</span>
+            </div>
+            <div class="header-row">
+                <span class="header-name">Strict-Transport-Security</span>
+                <span class="header-val">max-age=31536000; includeSubDomains</span>
+            </div>
+            <div class="header-row">
+                <span class="header-name">Content-Security-Policy</span>
+                <span class="header-val">default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;</span>
+            </div>
+            <div class="header-row">
+                <span class="header-name">Referrer-Policy</span>
+                <span class="header-val">strict-origin-when-cross-origin</span>
+            </div>
+            <div class="header-row">
+                <span class="header-name">Permissions-Policy</span>
+                <span class="header-val">camera=(), microphone=(), geolocation=(), payment=()</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- COMMANDS -->
+    <div class="card wide">
+        <div class="card-title">Weryfikacja bezpieczeństwa — komendy</div>
+        <div class="tabs">
+            <button class="tab active" data-tab="docker">Docker</button>
+            <button class="tab" data-tab="k8s">Kubernetes</button>
+            <button class="tab" data-tab="ansible">Ansible</button>
+            <button class="tab" data-tab="pentest">Pentest</button>
+        </div>
+
+        <div class="tab-content active" id="tab-docker">
+            <div class="code-block"><span class="c-dim"># Sprawdź użytkownika kontenera</span>
+docker exec secure-webapp whoami
+<span class="c-green">→ appuser</span>
+
+<span class="c-dim"># Test read-only filesystem</span>
+docker exec secure-webapp sh -c <span class="c-yellow">"touch /pwned.txt 2>&1"</span>
+<span class="c-green">→ touch: /pwned.txt: Read-only file system</span>
+
+<span class="c-dim"># Sprawdź capabilities</span>
+docker exec secure-webapp sh -c <span class="c-yellow">"cat /proc/1/status | grep Cap"</span>
+<span class="c-green">→ CapEff: 0000000000000000</span>
+
+<span class="c-dim"># Nagłówki HTTP</span>
+curl -I http://localhost:8080</div>
+        </div>
+
+        <div class="tab-content" id="tab-k8s">
+            <div class="code-block"><span class="c-dim"># Uruchom klaster</span>
+minikube start
+
+<span class="c-dim"># Wdróż wszystkie manifesty</span>
+kubectl apply -f k8s/
+
+<span class="c-dim"># Sprawdź status podów</span>
+kubectl get pods -n webapp-prod
+
+<span class="c-dim"># Test Network Policy (powinno się nie udać)</span>
+kubectl run attacker --image=alpine -n default -it --rm -- sh
+<span class="c-yellow">wget -q --timeout=5 http://webapp-service.webapp-prod/</span>
+<span class="c-green">→ timeout (Network Policy blokuje)</span>
+
+<span class="c-dim"># Port-forward do testów</span>
+kubectl port-forward svc/webapp-service 8080:80 -n webapp-prod</div>
+        </div>
+
+        <div class="tab-content" id="tab-ansible">
+            <div class="code-block"><span class="c-dim"># Instalacja (WSL2)</span>
+pip3 install ansible
+ansible-galaxy collection install ansible.posix community.docker kubernetes.core
+
+<span class="c-dim"># Wdróż aplikację</span>
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/03-deploy-app.yml
+
+<span class="c-dim"># Hartowanie hosta (wymaga sudo)</span>
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/01-host-hardening.yml -K
+
+<span class="c-dim"># Pełny audyt bezpieczeństwa</span>
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/05-security-audit.yml</div>
+        </div>
+
+        <div class="tab-content" id="tab-pentest">
+            <div class="code-block"><span class="c-dim"># Skanowanie CVE w obrazie</span>
+trivy image docker-webapp:latest --severity HIGH,CRITICAL
+
+<span class="c-dim"># Skanowanie aplikacji webowej</span>
+nikto -h http://localhost:8080
+
+<span class="c-dim"># Audyt konfiguracji Docker</span>
+sudo sh docker-bench-security/docker-bench-security.sh
+
+<span class="c-dim"># Skanowanie portów</span>
+nmap -sV -p 8080 localhost
+
+<span class="c-dim"># OWASP ZAP (pasywny scan)</span>
+docker run -t ghcr.io/zaproxy/zaproxy:stable \
+  zap-baseline.py -t http://host.docker.internal:8080</div>
+        </div>
+    </div>
+
+</div>
+
+<footer>
+    SecureBox &mdash; Docker + Kubernetes + Ansible + CI/CD
+</footer>
+
+<script src="main.js"></script>
+
+</body>
+</html>

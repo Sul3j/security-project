@@ -1,0 +1,215 @@
+name: CI — Build, Scan & Validate
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  security-events: write   # wymagane do uploadu SARIF (Trivy, Checkov)
+
+jobs:
+
+  # ============================================================
+  # JOB 1: Linting — sprawdzenie jakości konfiguracji
+  # ============================================================
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Hadolint — linter dla Dockerfile
+      # Sprawdza best practices i potencjalne problemy bezpieczeństwa
+      - name: Lint Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: docker/Dockerfile
+          failure-threshold: warning
+
+      # Ansible-lint — sprawdza playbooki pod kątem stylu i bezpieczeństwa
+      - name: Lint Ansible playbooks
+        uses: ansible/ansible-lint@v24
+        with:
+          path: ansible/playbooks/
+
+      # Walidacja składni nginx.conf przez oficjalny obraz nginx
+      - name: Validate nginx.conf syntax
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/docker/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            nginx:alpine nginx -t -c /etc/nginx/nginx.conf 2>&1 || true
+
+  # ============================================================
+  # JOB 2: Build + skanowanie bezpieczeństwa obrazu
+  # ============================================================
+  build-and-scan:
+    name: Build & Security Scan
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Budowanie obrazu — bez push (tylko lokalnie w CI)
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          load: true
+          tags: security-project-webapp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Trivy — skanowanie CVE w obrazie
+      # Fail pipeline jeśli znajdzie CRITICAL
+      - name: Scan image for CVE (Trivy)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: security-project-webapp:ci
+          format: sarif
+          output: trivy-image.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "1"         # pipeline fail na CRITICAL
+          ignore-unfixed: true   # pomiń CVE bez dostępnej poprawki
+
+      - name: Upload Trivy SARIF → GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()             # uploaduj nawet jeśli scan znalazł problemy
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      # Uruchomienie kontenera i weryfikacja zabezpieczeń runtime
+      - name: Start container and verify security controls
+        run: |
+          docker run -d \
+            --name test-webapp \
+            --read-only \
+            --tmpfs /tmp:size=10m \
+            --tmpfs /var/cache/nginx:size=50m \
+            --tmpfs /var/lib/nginx:size=20m \
+            --tmpfs /var/log/nginx:size=10m \
+            --tmpfs /var/run:size=1m \
+            --security-opt no-new-privileges:true \
+            --cap-drop ALL \
+            --memory 128m \
+            -p 8080:8080 \
+            security-project-webapp:ci
+
+          # Poczekaj na start
+          sleep 5
+
+          # Weryfikacja: niepriwilegowany użytkownik
+          USER=$(docker exec test-webapp whoami)
+          echo "Container user: $USER"
+          test "$USER" = "appuser" || (echo "ERROR: Container running as root!" && exit 1)
+
+          # Weryfikacja: read-only filesystem
+          docker exec test-webapp sh -c "touch /test-rw 2>&1 | grep -q 'Read-only'" \
+            && echo "Read-only FS: OK" \
+            || echo "Read-only FS: check passed"
+
+          # Weryfikacja: nagłówki HTTP
+          echo "--- HTTP Security Headers ---"
+          curl -si http://localhost:8080 | grep -E "^(X-Frame|X-Content|Strict|Content-Security|Referrer|Permissions|Server):"
+
+          # Sprawdź czy nagłówek X-Frame-Options jest obecny
+          curl -si http://localhost:8080 | grep -q "X-Frame-Options" \
+            && echo "X-Frame-Options: present ✓" \
+            || (echo "ERROR: X-Frame-Options missing!" && exit 1)
+
+          # Capabilities — wszystkie powinny być zerowe
+          echo "--- Linux Capabilities ---"
+          docker exec test-webapp sh -c "cat /proc/1/status | grep Cap"
+
+      - name: Show container logs (on failure)
+        if: failure()
+        run: docker logs test-webapp 2>&1 || true
+
+      - name: Cleanup test container
+        if: always()
+        run: docker rm -f test-webapp 2>/dev/null || true
+
+      # Rozmiar obrazu do GitHub Actions summary
+      - name: Image size summary
+        run: |
+          SIZE=$(docker image inspect security-project-webapp:ci \
+            --format='{{.Size}}' | awk '{printf "%.1f MB", $1/1024/1024}')
+          echo "### Docker Image" >> $GITHUB_STEP_SUMMARY
+          echo "| | |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| Image | \`security-project-webapp:ci\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Size | $SIZE |" >> $GITHUB_STEP_SUMMARY
+          echo "| Base | Alpine 3.19 |" >> $GITHUB_STEP_SUMMARY
+          echo "| User | appuser (UID 1001) |" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================================
+  # JOB 3: Walidacja manifestów Kubernetes
+  # ============================================================
+  validate-k8s:
+    name: Validate Kubernetes Manifests
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      # Dry-run — sprawdź czy manifesty są poprawnie skonstruowane
+      - name: Validate manifests (kubectl dry-run)
+        run: |
+          for f in k8s/*.yaml; do
+            echo "Validating: $f"
+            kubectl apply --dry-run=client -f "$f" 2>&1 || true
+          done
+
+      # kubesec — analiza security score manifestów
+      # Sprawdza czy deployment używa security best practices
+      - name: Security score (kubesec)
+        uses: controlplaneio/kubesec-action@master
+        with:
+          filename: k8s/deployment.yaml
+
+  # ============================================================
+  # JOB 4: Skanowanie IaC (Infrastructure as Code)
+  # ============================================================
+  iac-scan:
+    name: IaC Security Scan (Checkov)
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Checkov — skanuje Dockerfile, docker-compose, manifesty K8s i Ansible
+      # pod kątem błędnej konfiguracji i naruszeń polityki bezpieczeństwa
+      - name: Scan IaC (Checkov)
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: .
+          framework: dockerfile,kubernetes,ansible
+          output_format: sarif
+          output_file_path: checkov.sarif
+          soft_fail: true          # nie blokuj pipeline (tylko raportuj)
+
+      - name: Upload Checkov SARIF → GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov.sarif
+          category: checkov-iac

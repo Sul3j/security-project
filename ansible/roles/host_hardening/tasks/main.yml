@@ -1,0 +1,147 @@
+---
+# Rola: host_hardening
+# Hartowanie systemu hosta wg CIS Benchmark Level 1 (Linux)
+# Wymagane: sudo / become: true
+
+# ============================================
+# SYSCTL - parametry jądra
+# ============================================
+
+- name: "CIS 3.1.1 | Wyłącz IP forwarding (host nie jest routerem)"
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '0'
+    state: present
+    reload: true
+  # Dlaczego: forwarding pakietów jest potrzebny tylko routerom.
+  # Włączony na hoście może ułatwić ataki sieciowe.
+
+- name: "CIS 3.2.1 | Włącz ochronę przed IP spoofingiem (rp_filter)"
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: '1'
+    state: present
+    reload: true
+  loop:
+    - net.ipv4.conf.all.rp_filter
+    - net.ipv4.conf.default.rp_filter
+  # Dlaczego: rp_filter (Reverse Path Filter) odrzuca pakiety z fałszywym
+  # adresem źródłowym — podstawowa ochrona przed IP spoofingiem.
+
+- name: "CIS 3.2.2 | Ignoruj pakiety ICMP broadcast (Smurf attack)"
+  ansible.posix.sysctl:
+    name: net.ipv4.icmp_echo_ignore_broadcasts
+    value: '1'
+    state: present
+    reload: true
+
+- name: "CIS 3.3.1 | Włącz ASLR (randomizacja przestrzeni adresowej)"
+  ansible.posix.sysctl:
+    name: kernel.randomize_va_space
+    value: '2'
+    state: present
+    reload: true
+  # Dlaczego: ASLR utrudnia exploitację przez randomizację adresów
+  # sterty, stosu i bibliotek. Wartość 2 = pełna randomizacja.
+
+- name: "CIS 1.5.1 | Ogranicz dostęp do dmesg (wyciek informacji)"
+  ansible.posix.sysctl:
+    name: kernel.dmesg_restrict
+    value: '1'
+    state: present
+    reload: true
+  # Dlaczego: dmesg może zawierać adresy jądra używane przy exploitacji.
+
+- name: "CIS | Chroń przed symlink/hardlink atakami"
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    state: present
+    reload: true
+  loop:
+    - { key: fs.protected_symlinks, value: '1' }
+    - { key: fs.protected_hardlinks, value: '1' }
+
+# ============================================
+# UPRAWNIENIA KRYTYCZNYCH PLIKÓW
+# ============================================
+
+- name: "CIS 6.1.2 | Uprawnienia /etc/passwd (644)"
+  ansible.builtin.file:
+    path: /etc/passwd
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: "CIS 6.1.3 | Uprawnienia /etc/shadow (640) - hasła tylko dla root"
+  ansible.builtin.file:
+    path: /etc/shadow
+    owner: root
+    group: shadow
+    mode: '0640'
+  # Dlaczego: /etc/shadow zawiera zahashowane hasła.
+  # Błędne uprawnienia = każdy może pobrać i bruteforce'ować offline.
+
+- name: "CIS 6.1.4 | Uprawnienia /etc/group (644)"
+  ansible.builtin.file:
+    path: /etc/group
+    owner: root
+    group: root
+    mode: '0644'
+
+# ============================================
+# BANER LOGOWANIA
+# ============================================
+
+- name: "CIS 1.7.1 | Ustaw baner logowania /etc/issue"
+  ansible.builtin.copy:
+    content: |
+      ******************************************************************
+      *  AUTORYZOWANY DOSTEP TYLKO DLA UPRAWNIONYCH UZYTKOWNIKOW      *
+      *  Nieautoryzowane proby logowania sa monitorowane i rejestrowane*
+      ******************************************************************
+    dest: /etc/issue
+    owner: root
+    group: root
+    mode: '0644'
+  # Dlaczego: baner ma znaczenie prawne — informuje o monitoringu
+  # przed zalogowaniem. Wymagany przez wiele regulacji (PCI-DSS, HIPAA).
+
+- name: "CIS 1.7.2 | Ustaw baner /etc/issue.net (dla SSH)"
+  ansible.builtin.copy:
+    src: /etc/issue
+    dest: /etc/issue.net
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0644'
+
+# ============================================
+# WYŁĄCZ ZBĘDNE USŁUGI
+# ============================================
+
+- name: "CIS | Wyłącz zbędne usługi sieciowe"
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - avahi-daemon    # mDNS/DNS-SD - zbędne w serwerze
+    - cups            # drukowanie - zbędne
+    - rpcbind         # NFS - zbędne jeśli nie używasz NFS
+  ignore_errors: true   # usługa może nie istnieć w tej dystrybucji
+  # Dlaczego: każda działająca usługa to potencjalny wektor ataku.
+  # Principle of least functionality: uruchamiaj tylko to co potrzebne.
+
+# ============================================
+# WERYFIKACJA (zawsze uruchamiaj na końcu)
+# ============================================
+
+- name: "Weryfikacja | Sprawdź wartości sysctl"
+  ansible.builtin.command: sysctl net.ipv4.ip_forward kernel.randomize_va_space
+  register: sysctl_check
+  changed_when: false
+
+- name: "Weryfikacja | Wyświetl wyniki"
+  ansible.builtin.debug:
+    msg: "{{ sysctl_check.stdout_lines }}"

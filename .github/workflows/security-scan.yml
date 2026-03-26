@@ -1,0 +1,92 @@
+name: Security Scan — Weekly Audit
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Co poniedziałek o 6:00 UTC
+  workflow_dispatch:        # Możliwość uruchomienia ręcznie
+
+permissions:
+  contents: read
+  security-events: write   # Upload SARIF → GitHub Security tab
+
+jobs:
+
+  # ============================================================
+  # Pełny skan CVE opublikowanego obrazu z ghcr.io
+  # ============================================================
+  trivy-full-scan:
+    name: Trivy Full CVE Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Scan obrazu z rejestru — wszystkie severity (nie tylko CRITICAL)
+      # soft_fail — nie blokuj, tylko raportuj
+      - name: Scan image (Trivy — all severities)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/security-project:latest
+          format: sarif
+          output: trivy-weekly.sarif
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "0"           # nie blokuj pipeline (tylko raportuj)
+          ignore-unfixed: false    # pokaż też CVE bez patcha
+
+      - name: Upload SARIF → GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-weekly.sarif
+          category: trivy-weekly
+
+      # Eksport raportu jako artifact do ręcznego przeglądu
+      - name: Save report as artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-weekly-report-${{ github.run_number }}
+          path: trivy-weekly.sarif
+          retention-days: 30
+
+      # Podsumowanie w Actions summary
+      - name: Scan summary
+        if: always()
+        run: |
+          echo "### Weekly Security Scan" >> $GITHUB_STEP_SUMMARY
+          echo "| | |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| Image | \`ghcr.io/${{ github.repository_owner }}/security-project:latest\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Date | $(date -u +%Y-%m-%d) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Report | Download artifact \`trivy-weekly-report-${{ github.run_number }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "See **Security → Code scanning alerts** for details." >> $GITHUB_STEP_SUMMARY
+
+  # ============================================================
+  # Skan filesystem (kod, konfiguracja) — nie tylko obraz
+  # ============================================================
+  trivy-fs-scan:
+    name: Trivy Filesystem Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Scan filesystem (Trivy)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-fs.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+
+      - name: Upload SARIF → GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs

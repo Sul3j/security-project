@@ -1,0 +1,15 @@
+# NIEBEZPIECZNY - tylko do celów porównawczych i demonstracyjnych
+# Używaj tego obrazu do testów, NIE na produkcji
+
+FROM ubuntu:latest
+
+RUN apt-get update && apt-get install -y nginx
+
+# Sekrety hardcoded w obrazie (ZLE!)
+ENV DB_PASSWORD=supersecret123
+ENV API_KEY=sk-1234567890abcdef
+
+EXPOSE 80
+
+# Uruchomiony jako root (ZLE!)
+CMD ["nginx", "-g", "daemon off;"]

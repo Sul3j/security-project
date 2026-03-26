@@ -1,0 +1,53 @@
+services:
+  webapp:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: secure-webapp
+
+    # Read-only filesystem
+    read_only: true
+
+    # Tymczasowe katalogi zapisywalne (wymagane przez nginx)
+    tmpfs:
+      - /tmp:size=10m,mode=1777,uid=1001,gid=1001
+      - /var/cache/nginx:size=50m,uid=1001,gid=1001
+      - /var/lib/nginx:size=20m,uid=1001,gid=1001
+      - /var/log/nginx:size=10m,uid=1001,gid=1001
+      - /var/run:size=1m,uid=1001,gid=1001
+
+    # Zakaz eskalacji uprawnien
+    security_opt:
+      - no-new-privileges:true
+
+    # Capabilities - zrzuc wszystkie
+    cap_drop:
+      - ALL
+
+    # Limity zasobow - ochrona przed DoS
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+        reservations:
+          cpus: '0.1'
+          memory: 32M
+
+    ports:
+      - "8080:8080"
+
+    networks:
+      - webnet
+
+    restart: unless-stopped
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  webnet:
+    driver: bridge

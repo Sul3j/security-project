@@ -1,0 +1,138 @@
+---
+# Rola: security_audit
+# Orkiestruje uruchomienie skanerów bezpieczeństwa i zbiera wyniki
+
+# ============================================
+# TRIVY - skanowanie obrazu Docker
+# ============================================
+
+- name: "Audit | Sprawdź czy Trivy jest zainstalowany"
+  ansible.builtin.command: trivy --version
+  register: trivy_check
+  changed_when: false
+  failed_when: false
+
+- name: "Audit | Skanowanie obrazu Trivy (JSON)"
+  ansible.builtin.command: >
+    trivy image
+    --format json
+    --output {{ trivy_output }}
+    --severity HIGH,CRITICAL
+    {{ app_image }}
+  when: trivy_check.rc == 0
+  changed_when: false
+  register: trivy_result
+
+- name: "Audit | Skanowanie obrazu Trivy (tabela do ekranu)"
+  ansible.builtin.command: >
+    trivy image
+    --format table
+    --severity HIGH,CRITICAL
+    {{ app_image }}
+  when: trivy_check.rc == 0
+  changed_when: false
+  register: trivy_table
+
+- name: "Audit | Wyświetl wyniki Trivy"
+  ansible.builtin.debug:
+    msg: "{{ trivy_table.stdout_lines }}"
+  when: trivy_check.rc == 0
+
+- name: "Audit | Ostrzeżenie - Trivy nie zainstalowany"
+  ansible.builtin.debug:
+    msg: "POMINIĘTO: Trivy nie jest zainstalowany. Zainstaluj: https://github.com/aquasecurity/trivy"
+  when: trivy_check.rc != 0
+
+# ============================================
+# DOCKER BENCH SECURITY
+# ============================================
+
+- name: "Audit | Sprawdź czy docker-bench-security istnieje"
+  ansible.builtin.stat:
+    path: "{{ project_root }}/docker-bench-security/docker-bench-security.sh"
+  register: bench_stat
+
+- name: "Audit | Uruchom docker-bench-security"
+  ansible.builtin.shell: >
+    bash {{ project_root }}/docker-bench-security/docker-bench-security.sh
+    2>/dev/null | tee {{ bench_output }}
+  when: bench_stat.stat.exists
+  changed_when: false
+  register: bench_result
+  become: true
+
+- name: "Audit | Podsumowanie docker-bench (PASS/WARN/FAIL)"
+  ansible.builtin.shell: >
+    grep -E '\[PASS\]|\[WARN\]|\[FAIL\]' {{ bench_output }} |
+    awk '{print $1}' | sort | uniq -c
+  when: bench_stat.stat.exists
+  changed_when: false
+  register: bench_summary
+
+- name: "Audit | Wyświetl podsumowanie bench"
+  ansible.builtin.debug:
+    msg: "{{ bench_summary.stdout_lines }}"
+  when: bench_stat.stat.exists
+
+- name: "Audit | Ostrzeżenie - docker-bench nie znaleziony"
+  ansible.builtin.debug:
+    msg: >
+      POMINIĘTO: docker-bench-security nie znaleziony.
+      Sklonuj: git clone https://github.com/docker/docker-bench-security
+      do {{ project_root }}/
+  when: not bench_stat.stat.exists
+
+# ============================================
+# NIKTO - skanowanie aplikacji webowej
+# ============================================
+
+- name: "Audit | Sprawdź czy Nikto jest zainstalowany"
+  ansible.builtin.command: nikto -Version
+  register: nikto_check
+  changed_when: false
+  failed_when: false
+
+- name: "Audit | Sprawdź czy kontener jest uruchomiony"
+  ansible.builtin.command: docker inspect --format '{{ "{{" }}.State.Status{{ "}}" }}' {{ app_name }}
+  register: container_status
+  changed_when: false
+  failed_when: false
+
+- name: "Audit | Uruchom Nikto"
+  ansible.builtin.command: >
+    nikto -h http://localhost:{{ app_port }}
+    -output {{ nikto_output }}
+    -Format txt
+    -timeout 30
+  when:
+    - nikto_check.rc == 0
+    - container_status.stdout == "running"
+  changed_when: false
+  register: nikto_result
+
+- name: "Audit | Wyświetl wyniki Nikto"
+  ansible.builtin.debug:
+    msg: "{{ nikto_result.stdout_lines[-20:] }}"
+  when:
+    - nikto_check.rc == 0
+    - container_status.stdout == "running"
+
+- name: "Audit | Ostrzeżenie - kontener nie działa"
+  ansible.builtin.debug:
+    msg: "POMINIĘTO Nikto: kontener {{ app_name }} nie jest uruchomiony."
+  when: container_status.stdout != "running"
+
+# ============================================
+# PODSUMOWANIE AUDYTU
+# ============================================
+
+- name: "Audit | Podsumowanie końcowe"
+  ansible.builtin.debug:
+    msg:
+      - "======================================="
+      - "PODSUMOWANIE AUDYTU BEZPIECZENSTWA"
+      - "======================================="
+      - "Trivy: {{ 'OK - wyniki w ' + trivy_output if trivy_check.rc == 0 else 'POMINIĘTO (nie zainstalowany)' }}"
+      - "docker-bench: {{ 'OK - wyniki w ' + bench_output if bench_stat.stat.exists else 'POMINIĘTO (nie znaleziony)' }}"
+      - "Nikto: {{ 'OK - wyniki w ' + nikto_output if (nikto_check.rc == 0 and container_status.stdout == \"running\") else 'POMINIĘTO' }}"
+      - "======================================="

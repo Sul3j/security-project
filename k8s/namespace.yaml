@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: webapp-prod
+  labels:
+    name: webapp-prod
+    environment: production
+    # Pod Security Standards - poziom restricted (najsurowszy)
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

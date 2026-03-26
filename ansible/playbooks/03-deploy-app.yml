@@ -1,0 +1,113 @@
+---
+# Playbook: Wdrożenie aplikacji webowej (Docker)
+# Buduje obraz i uruchamia kontener przez docker compose
+# Uruchom: ansible-playbook -i inventory/hosts.ini playbooks/03-deploy-app.yml
+
+- name: Wdrożenie hartowanej aplikacji webowej
+  hosts: local
+  become: false   # nie potrzeba sudo dla docker compose
+
+  tasks:
+    # ============================================
+    # WALIDACJA WSTĘPNA
+    # ============================================
+    - name: Sprawdź czy Dockerfile istnieje
+      ansible.builtin.stat:
+        path: "{{ docker_dir }}/Dockerfile"
+      register: dockerfile_stat
+      failed_when: not dockerfile_stat.stat.exists
+
+    - name: Sprawdź składnię Dockerfile (hadolint jeśli dostępny)
+      ansible.builtin.command: hadolint {{ docker_dir }}/Dockerfile
+      changed_when: false
+      register: hadolint_result
+      failed_when: false
+      # hadolint to linter dla Dockerfile - sprawdza best practices
+
+    - name: Wyświetl ostrzeżenia hadolint
+      ansible.builtin.debug:
+        msg: "{{ hadolint_result.stdout_lines }}"
+      when: hadolint_result.rc is defined and hadolint_result.rc != 0
+
+    # ============================================
+    # ZATRZYMAJ STARY KONTENER (jeśli działa)
+    # ============================================
+    - name: Zatrzymaj istniejący kontener
+      ansible.builtin.command: docker compose -f {{ docker_dir }}/docker-compose.yml down
+      changed_when: true
+      ignore_errors: true
+
+    # ============================================
+    # BUDOWANIE OBRAZU
+    # ============================================
+    - name: Zbuduj obraz Docker (bez cache dla świeżego build)
+      ansible.builtin.command: >
+        docker compose -f {{ docker_dir }}/docker-compose.yml build --no-cache
+      register: build_result
+      changed_when: true
+
+    - name: Wyświetl wynik budowania
+      ansible.builtin.debug:
+        msg: "{{ build_result.stdout_lines[-5:] }}"
+
+    # ============================================
+    # URUCHOMIENIE KONTENERA
+    # ============================================
+    - name: Uruchom kontener
+      ansible.builtin.command: >
+        docker compose -f {{ docker_dir }}/docker-compose.yml up -d
+      register: compose_result
+      changed_when: true
+
+    # ============================================
+    # WALIDACJA PO WDROŻENIU
+    # ============================================
+    - name: Poczekaj na health check (30 sekund)
+      ansible.builtin.wait_for:
+        host: localhost
+        port: "{{ app_port }}"
+        delay: 3
+        timeout: 30
+
+    - name: Sprawdź status kontenera
+      ansible.builtin.command: docker inspect --format '{{ "{{" }}.State.Status{{ "}}" }}' {{ app_name }}
+      register: container_status
+      changed_when: false
+
+    - name: Sprawdź czy kontener działa jako non-root
+      ansible.builtin.command: docker exec {{ app_name }} whoami
+      register: whoami_result
+      changed_when: false
+
+    - name: Sprawdź read-only filesystem
+      ansible.builtin.command: docker exec {{ app_name }} sh -c "touch /test-rw 2>&1; echo $?"
+      register: readonly_test
+      changed_when: false
+
+    - name: Weryfikacja HTTP - sprawdź odpowiedź serwera
+      ansible.builtin.uri:
+        url: "http://localhost:{{ app_port }}"
+        return_content: false
+        status_code: 200
+      register: http_check
+
+    - name: Sprawdź nagłówki bezpieczeństwa HTTP
+      ansible.builtin.uri:
+        url: "http://localhost:{{ app_port }}"
+        return_content: false
+      register: http_headers
+
+    - name: Podsumowanie wdrożenia
+      ansible.builtin.debug:
+        msg:
+          - "========================================="
+          - "WYNIKI WERYFIKACJI WDROŻENIA"
+          - "========================================="
+          - "Status kontenera:  {{ container_status.stdout }}"
+          - "Użytkownik:        {{ whoami_result.stdout }} (oczekiwany: appuser)"
+          - "Read-only FS test: {{ 'PASS (zapis zablokowany)' if 'Read-only' in readonly_test.stdout else 'FAIL' }}"
+          - "HTTP status:       {{ http_check.status }}"
+          - "X-Frame-Options:   {{ http_headers.x_frame_options | default('BRAK!') }}"
+          - "X-Content-Type:    {{ http_headers.x_content_type_options | default('BRAK!') }}"
+          - "========================================="
+          - "Aplikacja dostępna pod: http://localhost:{{ app_port }}"

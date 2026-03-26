@@ -1,0 +1,25 @@
+# Zmienne globalne projektu
+# Edytuj ścieżki jeśli projekt jest w innym miejscu
+
+# Ścieżka projektu (na hoście WSL2)
+project_root: "~/Documents/security-project"
+docker_dir: "{{ project_root }}/docker"
+k8s_dir: "{{ project_root }}/k8s"
+pentest_dir: "{{ project_root }}/pentest"
+
+# Konfiguracja aplikacji
+app_name: secure-webapp
+app_image: docker-webapp:latest
+app_port: 8080
+
+# Użytkownik niepriwilegowany w kontenerze
+app_uid: 1001
+app_gid: 1001
+
+# Kubernetes
+k8s_namespace: webapp-prod
+
+# Skanowanie
+trivy_output: "{{ pentest_dir }}/trivy-results.json"
+bench_output: "{{ pentest_dir }}/docker-bench-results.txt"
+nikto_output: "{{ pentest_dir }}/nikto-results.txt"

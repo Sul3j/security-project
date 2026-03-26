@@ -1,0 +1,49 @@
+---
+# Playbook: Hartowanie daemona Docker
+# Modyfikuje /etc/docker/daemon.json i restartuje dockera
+# Uruchom: ansible-playbook -i inventory/hosts.ini playbooks/02-docker-hardening.yml -K
+#
+# UWAGA: Restart Dockera zatrzyma wszystkie działające kontenery!
+# Uruchom PRZED wdrożeniem aplikacji lub w oknie serwisowym.
+
+- name: Hartowanie konfiguracji daemona Docker
+  hosts: local
+  become: true
+
+  pre_tasks:
+    - name: Sprawdź czy Docker działa
+      ansible.builtin.command: docker info
+      changed_when: false
+      register: docker_info_pre
+      failed_when: docker_info_pre.rc != 0
+
+    - name: Wyświetl aktualną konfigurację (przed zmianami)
+      ansible.builtin.shell: |
+        echo "=== Obecna konfiguracja ===" && \
+        cat /etc/docker/daemon.json 2>/dev/null || echo "(brak daemon.json)"
+      changed_when: false
+      register: current_config
+
+    - name: Pokaż obecną konfigurację
+      ansible.builtin.debug:
+        msg: "{{ current_config.stdout_lines }}"
+
+  roles:
+    - role: docker_hardening
+
+  post_tasks:
+    - name: Sprawdź konfigurację po zmianach
+      ansible.builtin.command: docker info --format '{{`{{`}} .LoggingDriver {{`}}`}}'
+      changed_when: false
+      register: log_driver
+
+    - name: Potwierdź ustawienia
+      ansible.builtin.debug:
+        msg:
+          - "✓ Daemon Docker skonfigurowany"
+          - "  Log driver: {{ log_driver.stdout }}"
+          - ""
+          - "  Kluczowe zabezpieczenia:"
+          - "  - icc: false (brak komunikacji między kontenerami)"
+          - "  - no-new-privileges: true (globalne)"
+          - "  - live-restore: true (kontenery przeżywają restart daemona)"

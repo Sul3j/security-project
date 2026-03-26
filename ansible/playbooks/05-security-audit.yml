@@ -1,0 +1,46 @@
+---
+# Playbook: Automatyczny audyt bezpieczeństwa
+# Uruchamia dostępne skanery i zbiera wyniki do pentest/
+# Uruchom: ansible-playbook -i inventory/hosts.ini playbooks/05-security-audit.yml
+
+- name: Automatyczny audyt bezpieczeństwa
+  hosts: local
+  become: false
+
+  pre_tasks:
+    - name: Utwórz katalog na wyniki jeśli nie istnieje
+      ansible.builtin.file:
+        path: "{{ pentest_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Wyświetl informacje o audycie
+      ansible.builtin.debug:
+        msg:
+          - "======================================="
+          - "AUTOMATYCZNY AUDYT BEZPIECZENSTWA"
+          - "Data: {{ ansible_date_time.iso8601 }}"
+          - "Cel: {{ app_image }} @ localhost:{{ app_port }}"
+          - "Wyniki: {{ pentest_dir }}/"
+          - "======================================="
+
+  roles:
+    - role: security_audit
+
+  post_tasks:
+    - name: Wygeneruj indeks wyników
+      ansible.builtin.copy:
+        content: |
+          # Wyniki audytu bezpieczenstwa
+          Data: {{ ansible_date_time.iso8601 }}
+
+          ## Pliki wynikowe
+          - trivy-results.json     - CVE w obrazie Docker (JSON)
+          - docker-bench-results.txt - Audyt CIS Docker Benchmark
+          - nikto-results.txt      - Skanowanie webowe Nikto
+
+          ## Następne kroki
+          1. Przejrzyj trivy-results.json pod kątem Critical/High CVE
+          2. Sprawdź FAIL w docker-bench-results.txt i popraw konfigurację
+          3. Przejrzyj nikto-results.txt i uzupełnij raport w raport-szablon.md
+        dest: "{{ pentest_dir }}/audit-index.md"

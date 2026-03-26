@@ -1,0 +1,21 @@
+# Sekrety - nigdy nie commituj!
+.env
+*.key
+*.pem
+*.crt
+secrets/
+
+# Wyniki audytów (mogą zawierać wrażliwe dane)
+pentest/trivy-results.json
+pentest/docker-bench-results.txt
+pentest/nikto-results.txt
+pentest/host-hardening-report.txt
+pentest/audit-index.md
+
+# Docker
+docker/.env
+
+# System
+.DS_Store
+Thumbs.db
+*.swp

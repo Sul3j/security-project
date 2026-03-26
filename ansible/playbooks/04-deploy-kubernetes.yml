@@ -1,0 +1,128 @@
+---
+# Playbook: Wdrożenie w Kubernetes
+# Aplikuje manifesty K8s w bezpiecznej kolejności
+# Wymagane: kubectl skonfigurowany, klaster dostępny (minikube/kind)
+# Uruchom: ansible-playbook -i inventory/hosts.ini playbooks/04-deploy-kubernetes.yml
+
+- name: Wdrożenie aplikacji w Kubernetes z zabezpieczeniami
+  hosts: local
+  become: false
+
+  tasks:
+    # ============================================
+    # WALIDACJA ŚRODOWISKA
+    # ============================================
+    - name: Sprawdź czy kubectl jest dostępny
+      ansible.builtin.command: kubectl version --client
+      changed_when: false
+      register: kubectl_version
+
+    - name: Sprawdź połączenie z klastrem
+      ansible.builtin.command: kubectl cluster-info
+      changed_when: false
+      register: cluster_info
+      failed_when: cluster_info.rc != 0
+
+    - name: Wyświetl info o klastrze
+      ansible.builtin.debug:
+        msg: "{{ cluster_info.stdout_lines[0] }}"
+
+    # ============================================
+    # ŁADOWANIE OBRAZU DO KLASTRA (dla minikube/kind)
+    # ============================================
+    - name: Sprawdź czy minikube jest używany
+      ansible.builtin.command: kubectl config current-context
+      changed_when: false
+      register: kube_context
+
+    - name: Załaduj obraz do minikube
+      ansible.builtin.command: minikube image load {{ app_image }}
+      when: "'minikube' in kube_context.stdout"
+      changed_when: true
+      ignore_errors: true
+
+    # ============================================
+    # WALIDACJA MANIFESTÓW (dry-run)
+    # ============================================
+    - name: Walidacja manifestów K8s (dry-run)
+      ansible.builtin.command: >
+        kubectl apply -f {{ k8s_dir }}/{{ item }} --dry-run=client
+      loop:
+        - namespace.yaml
+        - rbac.yaml
+        - resource-quota.yaml
+        - deployment.yaml
+        - service.yaml
+        - network-policy.yaml
+      changed_when: false
+      register: dry_run_result
+
+    # ============================================
+    # APLIKOWANIE MANIFESTÓW (kolejność ma znaczenie!)
+    # ============================================
+    - name: "1/6 Namespace (musi być pierwszy)"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/namespace.yaml
+      changed_when: true
+      # Namespace musi istnieć zanim cokolwiek innego zostanie wdrożone
+
+    - name: "2/6 RBAC (przed deploymentem)"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/rbac.yaml
+      changed_when: true
+      # RBAC definiuje ServiceAccount używany przez pody
+
+    - name: "3/6 Resource Quota (przed deploymentem)"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/resource-quota.yaml
+      changed_when: true
+      # Quota musi być przed podami - inaczej pody bez limitów zostaną odrzucone
+
+    - name: "4/6 Deployment"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/deployment.yaml
+      changed_when: true
+
+    - name: "5/6 Service"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/service.yaml
+      changed_when: true
+
+    - name: "6/6 Network Policy (na końcu - nie blokuje rollout)"
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/network-policy.yaml
+      changed_when: true
+      # Network Policy aplikujemy po deployment - żeby health checki działały podczas rollout
+
+    # ============================================
+    # WERYFIKACJA WDROŻENIA
+    # ============================================
+    - name: Poczekaj na gotowość podów (do 2 min)
+      ansible.builtin.command: >
+        kubectl rollout status deployment/webapp
+        -n {{ k8s_namespace }}
+        --timeout=120s
+      register: rollout_status
+      changed_when: false
+
+    - name: Pobierz status podów
+      ansible.builtin.command: kubectl get pods -n {{ k8s_namespace }} -o wide
+      changed_when: false
+      register: pods_status
+
+    - name: Sprawdź Security Context podów
+      ansible.builtin.command: >
+        kubectl get pod -n {{ k8s_namespace }}
+        -o jsonpath='{.items[0].spec.securityContext}'
+      changed_when: false
+      register: pod_sec_ctx
+      ignore_errors: true
+
+    - name: Podsumowanie wdrożenia K8s
+      ansible.builtin.debug:
+        msg:
+          - "======================================="
+          - "WDROŻENIE KUBERNETES - PODSUMOWANIE"
+          - "======================================="
+          - "{{ rollout_status.stdout }}"
+          - ""
+          - "Pody:"
+          - "{{ pods_status.stdout }}"
+          - ""
+          - "Dostęp (port-forward):"
+          - "kubectl port-forward svc/webapp-service 8080:80 -n {{ k8s_namespace }}"
+          - "======================================="

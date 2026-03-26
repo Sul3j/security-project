@@ -1,0 +1,51 @@
+---
+# Playbook: Hartowanie systemu hosta
+# Wymaga uprawnień root (become: true)
+# Uruchom: ansible-playbook -i inventory/hosts.ini playbooks/01-host-hardening.yml -K
+#
+# UWAGA: Ten playbook modyfikuje konfigurację systemu operacyjnego.
+# Uruchamiaj tylko na dedykowanym hoście/VM, nie na komputerze codziennego użytku.
+# Użyj --check do symulacji bez zmian: dodaj flagę --check
+
+- name: Hartowanie hosta wg CIS Benchmark Level 1
+  hosts: local
+  become: true
+
+  pre_tasks:
+    - name: Sprawdź system operacyjny
+      ansible.builtin.debug:
+        msg: "System: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+    - name: Upewnij się że ansible.posix jest dostępne
+      ansible.builtin.command: ansible-galaxy collection list ansible.posix
+      changed_when: false
+      ignore_errors: true
+
+  roles:
+    - role: host_hardening
+
+  post_tasks:
+    - name: Zapisz raport hartowania
+      ansible.builtin.shell: |
+        echo "=== Raport hartowania hosta ===" > {{ pentest_dir }}/host-hardening-report.txt
+        echo "Data: $(date)" >> {{ pentest_dir }}/host-hardening-report.txt
+        echo "" >> {{ pentest_dir }}/host-hardening-report.txt
+        echo "=== Parametry sysctl ===" >> {{ pentest_dir }}/host-hardening-report.txt
+        sysctl net.ipv4.ip_forward kernel.randomize_va_space \
+               net.ipv4.conf.all.rp_filter kernel.dmesg_restrict \
+               fs.protected_symlinks fs.protected_hardlinks \
+               >> {{ pentest_dir }}/host-hardening-report.txt
+        echo "" >> {{ pentest_dir }}/host-hardening-report.txt
+        echo "=== Uprawnienia krytycznych plików ===" >> {{ pentest_dir }}/host-hardening-report.txt
+        ls -la /etc/passwd /etc/shadow /etc/group >> {{ pentest_dir }}/host-hardening-report.txt
+      changed_when: false
+      ignore_errors: true
+
+    - name: Hartowanie zakończone
+      ansible.builtin.debug:
+        msg:
+          - "✓ Hartowanie hosta zakończone"
+          - "  Raport: {{ pentest_dir }}/host-hardening-report.txt"
+          - ""
+          - "  PAMIĘTAJ: Uruchom ponownie usługi sieciowe jeśli sysctl"
+          - "  miał effect na działające połączenia."

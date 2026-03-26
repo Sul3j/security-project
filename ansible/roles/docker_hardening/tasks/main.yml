@@ -1,0 +1,80 @@
+---
+# Rola: docker_hardening
+# Konfiguracja daemona Docker wg CIS Docker Benchmark
+# Wymagane: sudo / become: true
+
+- name: "Sprawdź czy Docker jest zainstalowany"
+  ansible.builtin.command: docker --version
+  register: docker_version
+  changed_when: false
+  failed_when: docker_version.rc != 0
+
+- name: "Wyświetl wersję Docker"
+  ansible.builtin.debug:
+    msg: "{{ docker_version.stdout }}"
+
+# ============================================
+# KONFIGURACJA DAEMON.JSON
+# ============================================
+
+- name: "CIS 2.1 | Skonfiguruj daemon.json z zabezpieczeniami"
+  ansible.builtin.copy:
+    content: |
+      {
+        "icc": false,
+        "live-restore": true,
+        "no-new-privileges": true,
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        },
+        "userland-proxy": false
+      }
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart docker
+  # Wyjaśnienie każdej opcji:
+  # icc: false              - zakaz komunikacji między kontenerami
+  #                           (domyślnie kontenery mogą się pingować!)
+  # live-restore: true      - kontenery działają przy restarcie daemona
+  # no-new-privileges: true - globalne zabezpieczenie dla wszystkich kontenerów
+  # log-driver: json-file   - ustrukturyzowane logi z rotacją
+  # userland-proxy: false   - wydajniejszy NAT, mniejsza powierzchnia ataku
+
+# ============================================
+# UPRAWNIENIA DOCKER SOCKET
+# ============================================
+
+- name: "CIS 3.15 | Sprawdź właściciela Docker socket"
+  ansible.builtin.file:
+    path: /var/run/docker.sock
+    owner: root
+    group: docker
+    mode: '0660'
+  # Dlaczego: docker.sock to pełny dostęp do daemona.
+  # Tylko root i grupa docker mogą go używać.
+
+- name: "CIS 3.1 | Sprawdź uprawnienia /etc/docker"
+  ansible.builtin.file:
+    path: /etc/docker
+    owner: root
+    group: root
+    mode: '0755'
+
+# ============================================
+# WERYFIKACJA KONFIGURACJI
+# ============================================
+
+- name: "Weryfikacja | Sprawdź aktywną konfigurację daemona"
+  ansible.builtin.command: docker info --format json
+  register: docker_info
+  changed_when: false
+
+- name: "Weryfikacja | Wyświetl kluczowe parametry"
+  ansible.builtin.debug:
+    msg:
+      - "LoggingDriver: {{ (docker_info.stdout | from_json).LoggingDriver }}"
+      - "LiveRestoreEnabled: {{ (docker_info.stdout | from_json).LiveRestoreEnabled }}"

@@ -1,0 +1,6 @@
+# Nigdy nie commituj sekretów!
+.env
+*.key
+*.pem
+*.crt
+secrets/

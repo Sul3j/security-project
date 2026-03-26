@@ -1,0 +1,33 @@
+# ServiceAccount dla aplikacji - bez automatycznego tokena
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webapp-sa
+  namespace: webapp-prod
+automountServiceAccountToken: false
+---
+# Role z minimalnymi uprawnieniami (tylko odczyt podow)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: webapp-reader
+  namespace: webapp-prod
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+---
+# Przypisanie roli do ServiceAccount
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: webapp-reader-binding
+  namespace: webapp-prod
+subjects:
+- kind: ServiceAccount
+  name: webapp-sa
+  namespace: webapp-prod
+roleRef:
+  kind: Role
+  name: webapp-reader
+  apiGroup: rbac.authorization.k8s.io

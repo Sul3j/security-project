@@ -1,0 +1,30 @@
+# Quota dla calego namespace - ochrona przed resource exhaustion
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: webapp-quota
+  namespace: webapp-prod
+spec:
+  hard:
+    requests.cpu: "500m"
+    requests.memory: "256Mi"
+    limits.cpu: "1"
+    limits.memory: "512Mi"
+    pods: "10"
+    services: "5"
+---
+# Domyslne limity dla kazdego kontenera bez jawnych limitow
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: webapp-limits
+  namespace: webapp-prod
+spec:
+  limits:
+  - default:
+      memory: "128Mi"
+      cpu: "200m"
+    defaultRequest:
+      memory: "32Mi"
+      cpu: "50m"
+    type: Container
