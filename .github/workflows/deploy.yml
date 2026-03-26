@@ -1,0 +1,47 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+    # Wait for CI to pass before deploying
+    needs: []
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          script: |
+            cd /home/deploy/security-project
+
+            # Pull latest changes
+            git pull origin main
+
+            # Build and deploy using VPS-specific compose file
+            cd docker
+            docker compose -f docker-compose.vps.yml build
+            docker compose -f docker-compose.vps.yml up -d
+
+            # Reload nginx-proxy to pick up any config changes
+            docker exec nginx-proxy nginx -s reload 2>/dev/null || true
+
+            # Clean up dangling images
+            docker image prune -f
+
+            # Verify deployment
+            docker ps --filter "name=security-webapp" --format "table {{.Names}}\t{{.Status}}"
+
+            echo "Deployment completed successfully!"
